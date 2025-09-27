@@ -1,0 +1,143 @@
+!pip install matplotlib ipywidgets numpy
+import numpy as np
+import matplotlib.pyplot as plt
+from matplotlib.patches import Arc
+from matplotlib.animation import FuncAnimation
+import ipywidgets as widgets
+from IPython.display import display
+
+# Constants and units:
+deg2rad = np.pi/180
+
+def boatman_simulation(Vsr, Vr, k_deg, W, save_data=False):
+    # Convert angle to radians
+    k = k_deg * deg2rad
+
+    # Time to cross river
+    t_cross = W / (Vsr * np.cos(k))
+
+    # Drift distance
+    drift = (Vr - Vsr * np.sin(k)) * t_cross
+
+    # Time array for animation
+    t = np.linspace(0, t_cross, 200)
+
+    # Swimmer's position over time
+    x = (Vr - Vsr * np.sin(k)) * t  # horizontal, positive right
+    y = Vsr * np.cos(k) * t         # vertical, upward
+
+    # Vector Vs (swimmer's velocity relative to ground) = Vs/r + Vr
+    # Vs = Vr + Vs/r (vector addition)
+    Vs_x = Vr - Vsr * np.sin(k)
+    Vs_y = Vsr * np.cos(k)
+
+    # Setup plot
+    fig, ax = plt.subplots(figsize=(10,6))
+    ax.set_xlim(-W, W*2)
+    ax.set_ylim(-W*0.1, W*1.5)
+    ax.set_aspect('equal')
+    ax.grid(True)
+
+    # Plot river banks (vertical lines)
+    ax.axvline(x=0, color='blue', linestyle='--', linewidth=2, label='Starting Bank (Vertical)')
+    ax.axvline(x=drift + 0, color='blue', linestyle='--', linewidth=2, label='Opposite Bank')
+
+    # Plot vectors using quivers from origin (0,0)
+    # Vs/r vector (from origin, left side of vertical)
+    Vs_r_vec = [-Vsr*np.sin(k), Vsr*np.cos(k)]
+    ax.quiver(0, 0, Vs_r_vec[0], Vs_r_vec[1], angles='xy', scale_units='xy', scale=1, color='green', label=r'$V_{s/r}$')
+
+    # Vr vector (horizontal right)
+    ax.quiver(0, 0, Vr, 0, angles='xy', scale_units='xy', scale=1, color='red', label=r'$V_r$')
+
+    # Vs vector (sum)
+    ax.quiver(0, 0, Vs_x, Vs_y, angles='xy', scale_units='xy', scale=1, color='purple', label=r'$V_s$')
+
+    # Vertical line from start to top bank to highlight vertical (velocity vertical axis)
+    ax.plot([0,0],[0,W*1.1],'b-', linewidth=3, alpha=0.3, label='Vertical Line')
+
+    # Mark start point
+    ax.plot(0, 0, 'ko', label='Start Point')
+
+    # Mark point exactly opposite on other side of river (vertical line at x=0)
+    ax.plot(0, W, 'bo', label='Opposite Point (No Drift)')
+
+    # Mark final position of swimmer
+    ax.plot(drift, W, 'ro', label='Swimmer End Point')
+
+    # Draw path line from start to swimmer end point
+    ax.plot([0, drift], [0, W], 'm--', label='Swimmer Path')
+
+    # Highlight drift distance on opposite bank
+    # Drift is horizontal distance between point opposite (0,W) and end point (drift,W)
+    ax.annotate(
+        '', xy=(drift, W+W*0.05), xytext=(0, W+W*0.05),
+        arrowprops=dict(arrowstyle='<->', color='orange', linewidth=3)
+    )
+    ax.text(drift/2, W+W*0.08, f'Drift = {drift:.2f}', color='orange', fontsize=12, ha='center')
+
+    # Show angle k between Vs/r and vertical
+    # Angle arc at origin on left side (between vertical and Vs/r)
+    arc_radius = W * 0.15
+    arc = Arc((0,0), arc_radius, arc_radius, theta1=90-k_deg, theta2=90, color='black', lw=2)
+    ax.add_patch(arc)
+    ax.text(-arc_radius*0.7, arc_radius*0.6, f'k={k_deg}°', fontsize=12, bbox=dict(facecolor='white', alpha=0.7))
+
+    # Labels and legend
+    ax.set_xlabel('Horizontal Distance')
+    ax.set_ylabel('Vertical Distance')
+    ax.set_title('Boat Man Problem Simulation')
+
+    ax.legend(loc='upper right')
+
+    # Animate swimmer path
+    swimmer_dot, = ax.plot([], [], 'ko', markersize=8)
+
+    def init():
+        swimmer_dot.set_data([], [])
+        return swimmer_dot,
+
+    def update(frame):
+        swimmer_dot.set_data(x[frame], y[frame])
+        return swimmer_dot,
+
+    anim = FuncAnimation(fig, update, frames=len(t), init_func=init, blit=True, interval=30, repeat=True)
+
+    plt.show()
+
+    # Export data if requested
+    if save_data:
+        import pandas as pd
+        df = pd.DataFrame({'time': t, 'x_pos': x, 'y_pos': y})
+        df.to_csv('boatman_simulation_data.csv', index=False)
+        print("Data saved to boatman_simulation_data.csv")
+
+    return anim
+
+# Interactive widget setup
+style = {'description_width': 'initial'}
+Vsr_slider = widgets.FloatSlider(value=1.0, min=0.1, max=5.0, step=0.1, description='Vs/r (m/s):', style=style)
+Vr_slider = widgets.FloatSlider(value=1.0, min=0, max=5.0, step=0.1, description='Vr (m/s):', style=style)
+k_slider = widgets.FloatSlider(value=30, min=0, max=90, step=1, description='Angle k (deg):', style=style)
+W_slider = widgets.FloatSlider(value=10, min=1, max=20, step=0.5, description='River Width W (m):', style=style)
+
+save_checkbox = widgets.Checkbox(value=False, description='Save Data to CSV', style=style)
+
+ui = widgets.VBox([Vsr_slider, Vr_slider, k_slider, W_slider, save_checkbox])
+
+out = widgets.Output()
+
+def run_simulation(change):
+    with out:
+        out.clear_output(wait=True)
+        anim = boatman_simulation(Vsr_slider.value, Vr_slider.value, k_slider.value, W_slider.value, save_checkbox.value)
+
+# Run simulation initially and update on change
+run_simulation(None)
+Vsr_slider.observe(run_simulation, names='value')
+Vr_slider.observe(run_simulation, names='value')
+k_slider.observe(run_simulation, names='value')
+W_slider.observe(run_simulation, names='value')
+save_checkbox.observe(run_simulation, names='value')
+
+display(ui, out)
